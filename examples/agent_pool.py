@@ -3,29 +3,36 @@
 This example demonstrates:
 1. Agent Pool CRUD operations (Create, Read, Update, Delete)
 2. Agent token creation and management
-3. Using the organization SDK client
-4. Proper error handling
+3. Agent pool project assignment and removal via the API
+4. Using the organization SDK client
+5. Proper error handling
 
 Make sure to set the following environment variables:
 - TFE_TOKEN: Your Terraform Cloud/Enterprise API token
 - TFE_ADDRESS: Your Terraform Cloud/Enterprise URL (optional, defaults to https://app.terraform.io)
 - TFE_ORG: Your organization name
+- TFE_PROJECT_ID: Optional project ID for project assignment example
 
 Usage:
     export TFE_TOKEN="your-token-here"
     export TFE_ORG="your-organization"
+    # export TFE_PROJECT_ID="your-project-id"
     python examples/agent_pool.py
 """
 
 import os
 import uuid
 
+
 from pytfe import TFEClient, TFEConfig
 from pytfe.errors import NotFound
 from pytfe.models import (
+    AgentPoolAllowedProjectPolicy,
     AgentPoolAllowedWorkspacePolicy,
+    AgentPoolAssignToProjectsOptions,
     AgentPoolCreateOptions,
     AgentPoolListOptions,
+    AgentPoolRemoveFromProjectsOptions,
     AgentPoolUpdateOptions,
     AgentTokenCreateOptions,
 )
@@ -37,6 +44,7 @@ def main():
     token = os.environ.get("TFE_TOKEN")
     org = os.environ.get("TFE_ORG")
     address = os.environ.get("TFE_ADDRESS", "https://app.terraform.io")
+    project_id = os.environ.get("TFE_PROJECT_ID")
 
     if not token:
         print("TFE_TOKEN environment variable is required")
@@ -73,6 +81,8 @@ def main():
             name=unique_name,
             organization_scoped=True,  # Optional parameter
             allowed_workspace_policy=AgentPoolAllowedWorkspacePolicy.ALL_WORKSPACES,  # Optional
+            allowed_project_policy=AgentPoolAllowedProjectPolicy.SPECIFIC_PROJECTS if project_id else None,  # Required for project assignment
+            allowed_project_ids=[project_id] if project_id else [],  # Pass project IDs during creation
         )
 
         new_pool = client.agent_pools.create(org, create_options)
@@ -83,8 +93,11 @@ def main():
         pool_details = client.agent_pools.read(new_pool.id)
         print(f"Name: {pool_details.name}")
         print(f"Organization Scoped: {pool_details.organization_scoped}")
-        print(f"Policy: {pool_details.allowed_workspace_policy}")
+        print(f"Workspace Policy: {pool_details.allowed_workspace_policy}")
+        print(f"Project Policy: {pool_details.allowed_project_policy}")
         print(f"Agent Count: {pool_details.agent_count}")
+
+        
 
         # Example 4: Update the agent pool
         print("\n Updating agent pool...")
@@ -96,7 +109,29 @@ def main():
         updated_pool = client.agent_pools.update(new_pool.id, update_options)
         print(f"Updated agent pool name to: {updated_pool.name}")
 
-        # Example 5: Create an agent token
+        # Example 5: Assign/remove project access (optional)
+        if project_id:
+            print(f"\n Assigning agent pool to a project...")
+            assign_projects_options = AgentPoolAssignToProjectsOptions(
+                project_ids=[project_id]
+            )
+            client.agent_pools.assign_to_projects(new_pool.id, assign_projects_options)
+            print(f"Assigned project {project_id} to agent pool")
+
+            print("\n Removing agent pool from the project...")
+            remove_projects_options = AgentPoolRemoveFromProjectsOptions(
+                project_ids=[project_id]
+            )
+            client.agent_pools.remove_from_projects(
+                new_pool.id, remove_projects_options
+            )
+            print(f"Removed project {project_id} from agent pool")
+        else:
+            print(
+                "\n Skipping project assignment example (set TFE_PROJECT_ID to enable)."
+            )
+
+        # Example 6: Create an agent token
         print("\n Creating agent token...")
         token_options = AgentTokenCreateOptions(
             description="SDK example token"  # Optional description
@@ -107,7 +142,7 @@ def main():
         if agent_token.token:
             print(f"  Token (first 10 chars): {agent_token.token[:10]}...")
 
-        # Example 6: List agent tokens
+        # Example 7: List agent tokens
         print("\n Listing agent tokens...")
         tokens = client.agent_tokens.list(new_pool.id)
 

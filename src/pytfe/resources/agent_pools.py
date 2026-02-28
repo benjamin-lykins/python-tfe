@@ -11,11 +11,14 @@ from typing import Any, cast
 
 from ..models.agent import (
     AgentPool,
+    AgentPoolAllowedProjectPolicy,
     AgentPoolAllowedWorkspacePolicy,
+    AgentPoolAssignToProjectsOptions,
     AgentPoolAssignToWorkspacesOptions,
     AgentPoolCreateOptions,
     AgentPoolListOptions,
     AgentPoolReadOptions,
+    AgentPoolRemoveFromProjectsOptions,
     AgentPoolRemoveFromWorkspacesOptions,
     AgentPoolUpdateOptions,
 )
@@ -104,6 +107,81 @@ def _safe_workspace_policy(value: Any) -> AgentPoolAllowedWorkspacePolicy | None
         return None
 
 
+def _safe_project_policy(value: Any) -> AgentPoolAllowedProjectPolicy | None:
+    """Safely convert a value to an AgentPoolAllowedProjectPolicy enum."""
+    if value is None:
+        return None
+    if isinstance(value, AgentPoolAllowedProjectPolicy):
+        return value
+    try:
+        return AgentPoolAllowedProjectPolicy(str(value))
+    except (ValueError, TypeError):
+        return None
+
+
+def _build_agent_pool_relationships(
+    allowed_workspace_ids: list[str] | None = None,
+    allowed_project_ids: list[str] | None = None,
+    excluded_workspace_ids: list[str] | None = None,
+    allowed_stack_ids: list[str] | None = None,
+    excluded_stack_ids: list[str] | None = None,
+    allowed_module_ids: list[str] | None = None,
+    excluded_module_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """Build relationships object for agent pool request payloads."""
+    relationships: dict[str, Any] = {}
+
+    # Helper function to validate IDs
+    def _validate_and_build(ids: list[str] | None, resource_type: str, singular_name: str) -> list[dict[str, str]] | None:
+        if not ids:
+            return None
+        data = []
+        for item_id in ids:
+            if not valid_string_id(item_id):
+                raise ValueError(f"Invalid {singular_name} ID: {item_id}")
+            data.append({"type": resource_type, "id": item_id})
+        return data
+
+    # Build relationships for each type
+    if allowed_workspace_ids:
+        relationships["allowed-workspaces"] = {
+            "data": _validate_and_build(allowed_workspace_ids, "workspaces", "workspace")
+        }
+
+    if allowed_project_ids:
+        relationships["allowed-projects"] = {
+            "data": _validate_and_build(allowed_project_ids, "projects", "project")
+        }
+
+    if excluded_workspace_ids:
+        relationships["excluded-workspaces"] = {
+            "data": _validate_and_build(excluded_workspace_ids, "workspaces", "workspace")
+        }
+
+    if allowed_stack_ids:
+        relationships["allowed-stacks"] = {
+            "data": _validate_and_build(allowed_stack_ids, "stacks", "stack")
+        }
+
+    if excluded_stack_ids:
+        relationships["excluded-stacks"] = {
+            "data": _validate_and_build(excluded_stack_ids, "stacks", "stack")
+        }
+
+    if allowed_module_ids:
+        relationships["allowed-modules"] = {
+            "data": _validate_and_build(allowed_module_ids, "registry-modules", "module")
+        }
+
+    if excluded_module_ids:
+        relationships["excluded-modules"] = {
+            "data": _validate_and_build(excluded_module_ids, "registry-modules", "module")
+        }
+
+    return relationships
+
+
+
 class AgentPools(_Service):
     """Agent Pools service for managing Terraform Enterprise agent pools."""
 
@@ -162,6 +240,7 @@ class AgentPools(_Service):
                 "created_at": attr.get("created-at"),
                 "organization_scoped": attr.get("organization-scoped"),
                 "allowed_workspace_policy": attr.get("allowed-workspace-policy"),
+                "allowed_project_policy": attr.get("allowed-project-policy"),
                 "agent_count": agent_count,
             }
 
@@ -172,6 +251,9 @@ class AgentPools(_Service):
                 organization_scoped=_safe_bool(agent_pool_data["organization_scoped"]),
                 allowed_workspace_policy=_safe_workspace_policy(
                     agent_pool_data["allowed_workspace_policy"]
+                ),
+                allowed_project_policy=_safe_project_policy(
+                    agent_pool_data["allowed_project_policy"]
                 ),
                 agent_count=_safe_int(agent_pool_data["agent_count"]),
             )
@@ -203,7 +285,25 @@ class AgentPools(_Service):
                 options.allowed_workspace_policy.value
             )
 
-        payload = {"data": {"type": "agent-pools", "attributes": attributes}}
+        if options.allowed_project_policy is not None:
+            attributes["allowed-project-policy"] = options.allowed_project_policy.value
+
+        # Build relationships
+        relationships = _build_agent_pool_relationships(
+            allowed_workspace_ids=options.allowed_workspace_ids or None,
+            allowed_project_ids=options.allowed_project_ids or None,
+            excluded_workspace_ids=options.excluded_workspace_ids or None,
+            allowed_stack_ids=options.allowed_stack_ids or None,
+            excluded_stack_ids=options.excluded_stack_ids or None,
+            allowed_module_ids=options.allowed_module_ids or None,
+            excluded_module_ids=options.excluded_module_ids or None,
+        )
+
+        payload_data: dict[str, Any] = {"type": "agent-pools", "attributes": attributes}
+        if relationships:
+            payload_data["relationships"] = relationships
+
+        payload = {"data": payload_data}
 
         response = self.t.request("POST", path, json_body=payload)
         data = response.json()["data"]
@@ -216,6 +316,7 @@ class AgentPools(_Service):
             "created_at": attr.get("created-at"),
             "organization_scoped": attr.get("organization-scoped"),
             "allowed_workspace_policy": attr.get("allowed-workspace-policy"),
+            "allowed_project_policy": attr.get("allowed-project-policy"),
             "agent_count": attr.get("agent-count", 0),
         }
 
@@ -226,6 +327,9 @@ class AgentPools(_Service):
             organization_scoped=_safe_bool(agent_pool_data["organization_scoped"]),
             allowed_workspace_policy=_safe_workspace_policy(
                 agent_pool_data["allowed_workspace_policy"]
+            ),
+            allowed_project_policy=_safe_project_policy(
+                agent_pool_data["allowed_project_policy"]
             ),
             agent_count=_safe_int(agent_pool_data["agent_count"]),
         )
@@ -276,6 +380,7 @@ class AgentPools(_Service):
             "created_at": attr.get("created-at"),
             "organization_scoped": attr.get("organization-scoped"),
             "allowed_workspace_policy": attr.get("allowed-workspace-policy"),
+            "allowed_project_policy": attr.get("allowed-project-policy"),
             "agent_count": agent_count,
         }
 
@@ -286,6 +391,9 @@ class AgentPools(_Service):
             organization_scoped=_safe_bool(agent_pool_data["organization_scoped"]),
             allowed_workspace_policy=_safe_workspace_policy(
                 agent_pool_data["allowed_workspace_policy"]
+            ),
+            allowed_project_policy=_safe_project_policy(
+                agent_pool_data["allowed_project_policy"]
             ),
             agent_count=_safe_int(agent_pool_data["agent_count"]),
         )
@@ -320,13 +428,26 @@ class AgentPools(_Service):
                 options.allowed_workspace_policy.value
             )
 
-        payload = {
-            "data": {
-                "type": "agent-pools",
-                "id": agent_pool_id,
-                "attributes": attributes,
-            }
+        # Build relationships
+        relationships = _build_agent_pool_relationships(
+            allowed_workspace_ids=options.allowed_workspace_ids,
+            allowed_project_ids=options.allowed_project_ids,
+            excluded_workspace_ids=options.excluded_workspace_ids,
+            allowed_stack_ids=options.allowed_stack_ids,
+            excluded_stack_ids=options.excluded_stack_ids,
+            allowed_module_ids=options.allowed_module_ids,
+            excluded_module_ids=options.excluded_module_ids,
+        )
+
+        payload_data: dict[str, Any] = {
+            "type": "agent-pools",
+            "id": agent_pool_id,
+            "attributes": attributes,
         }
+        if relationships:
+            payload_data["relationships"] = relationships
+
+        payload = {"data": payload_data}
 
         response = self.t.request("PATCH", path, json_body=payload)
         data = response.json()["data"]
@@ -339,6 +460,7 @@ class AgentPools(_Service):
             "created_at": attr.get("created-at"),
             "organization_scoped": attr.get("organization-scoped"),
             "allowed_workspace_policy": attr.get("allowed-workspace-policy"),
+            "allowed_project_policy": attr.get("allowed-project-policy"),
             "agent_count": attr.get("agent-count", 0),
         }
 
@@ -349,6 +471,9 @@ class AgentPools(_Service):
             organization_scoped=_safe_bool(agent_pool_data["organization_scoped"]),
             allowed_workspace_policy=_safe_workspace_policy(
                 agent_pool_data["allowed_workspace_policy"]
+            ),
+            allowed_project_policy=_safe_project_policy(
+                agent_pool_data["allowed_project_policy"]
             ),
             agent_count=_safe_int(agent_pool_data["agent_count"]),
         )
@@ -430,3 +555,56 @@ class AgentPools(_Service):
 
         payload = {"data": workspace_data}
         self.t.request("DELETE", path, json_body=payload)
+
+    def assign_to_projects(
+        self, agent_pool_id: str, options: AgentPoolAssignToProjectsOptions
+    ) -> None:
+        """Assign an agent pool to projects.
+
+        This is a convenience method that updates the agent pool's allowed-projects
+        relationship.
+
+        Args:
+            agent_pool_id: Agent pool ID
+            options: Assignment options containing project IDs
+
+        Raises:
+            ValueError: If parameters are invalid
+            TFEError: If API request fails
+        """
+        if not valid_string_id(agent_pool_id):
+            raise ValueError("Agent pool ID is required and must be valid")
+
+        if not options.project_ids:
+            raise ValueError("At least one project ID is required")
+
+        # Use update with only allowed_project_ids
+        update_options = AgentPoolUpdateOptions(allowed_project_ids=options.project_ids)
+        self.update(agent_pool_id, update_options)
+
+    def remove_from_projects(
+        self, agent_pool_id: str, options: AgentPoolRemoveFromProjectsOptions
+    ) -> None:
+        """Remove an agent pool from projects.
+
+        This is a convenience method that clears the agent pool's allowed-projects
+        relationship by setting it to an empty list.
+
+        Args:
+            agent_pool_id: Agent pool ID
+            options: Removal options containing project IDs to remove
+
+        Raises:
+            ValueError: If parameters are invalid
+            TFEError: If API request fails
+        """
+        if not valid_string_id(agent_pool_id):
+            raise ValueError("Agent pool ID is required and must be valid")
+
+        if not options.project_ids:
+            raise ValueError("At least one project ID is required")
+
+        # Use update with an empty list to clear all projects
+        update_options = AgentPoolUpdateOptions(allowed_project_ids=[])
+        self.update(agent_pool_id, update_options)
+

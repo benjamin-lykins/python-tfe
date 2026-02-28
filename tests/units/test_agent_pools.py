@@ -18,9 +18,12 @@ import pytest
 from pytfe.errors import AuthError, NotFound, ValidationError
 from pytfe.models.agent import (
     AgentPool,
+    AgentPoolAllowedProjectPolicy,
     AgentPoolAllowedWorkspacePolicy,
+    AgentPoolAssignToProjectsOptions,
     AgentPoolCreateOptions,
     AgentPoolListOptions,
+    AgentPoolRemoveFromProjectsOptions,
     AgentPoolUpdateOptions,
     AgentTokenCreateOptions,
 )
@@ -37,6 +40,7 @@ class TestAgentPoolModels:
             created_at="2023-01-01T00:00:00Z",
             organization_scoped=True,
             allowed_workspace_policy=AgentPoolAllowedWorkspacePolicy.ALL_WORKSPACES,
+            allowed_project_policy=AgentPoolAllowedProjectPolicy.ALL_PROJECTS,
             agent_count=0,
         )
 
@@ -47,6 +51,7 @@ class TestAgentPoolModels:
             agent_pool.allowed_workspace_policy
             == AgentPoolAllowedWorkspacePolicy.ALL_WORKSPACES
         )
+        assert agent_pool.allowed_project_policy == AgentPoolAllowedProjectPolicy.ALL_PROJECTS
         assert agent_pool.agent_count == 0
 
     def test_agent_pool_allowed_workspace_policy_enum(self):
@@ -76,6 +81,8 @@ class TestAgentPoolModels:
             name="test-pool",
             organization_scoped=True,
             allowed_workspace_policy=AgentPoolAllowedWorkspacePolicy.SPECIFIC_WORKSPACES,
+            allowed_project_policy=AgentPoolAllowedProjectPolicy.SPECIFIC_PROJECTS,
+            allowed_project_ids=["prj-WsVcWRr7SfxRci1v"],
         )
 
         assert options.name == "test-pool"
@@ -84,6 +91,11 @@ class TestAgentPoolModels:
             options.allowed_workspace_policy
             == AgentPoolAllowedWorkspacePolicy.SPECIFIC_WORKSPACES
         )
+        assert (
+            options.allowed_project_policy
+            == AgentPoolAllowedProjectPolicy.SPECIFIC_PROJECTS
+        )
+        assert options.allowed_project_ids == ["prj-WsVcWRr7SfxRci1v"]
 
 
 class TestAgentPoolOperations:
@@ -165,6 +177,7 @@ class TestAgentPoolOperations:
                     "created-at": "2023-01-01T00:00:00Z",
                     "organization-scoped": True,
                     "allowed-workspace-policy": "all-workspaces",
+                    "allowed-project-policy": "specific-projects",
                     "agent-count": 0,
                 },
             }
@@ -176,6 +189,8 @@ class TestAgentPoolOperations:
             name="new-pool",
             organization_scoped=True,
             allowed_workspace_policy=AgentPoolAllowedWorkspacePolicy.ALL_WORKSPACES,
+            allowed_project_policy=AgentPoolAllowedProjectPolicy.SPECIFIC_PROJECTS,
+            allowed_project_ids=["prj-WsVcWRr7SfxRci1v"],
         )
 
         agent_pool = agent_pools_service.create("test-org", options)
@@ -183,12 +198,111 @@ class TestAgentPoolOperations:
         assert agent_pool.id == "apool-123456789abcdef0"
         assert agent_pool.name == "new-pool"
         assert agent_pool.organization_scoped is True
+        assert (
+            agent_pool.allowed_project_policy
+            == AgentPoolAllowedProjectPolicy.SPECIFIC_PROJECTS
+        )
 
         # Verify API call
         mock_transport.request.assert_called_once()
         call_args = mock_transport.request.call_args
         assert call_args[0][0] == "POST"
         assert "organizations/test-org/agent-pools" in call_args[0][1]
+        assert call_args[1]["json_body"]["data"]["attributes"]["allowed-project-policy"] == "specific-projects"
+        assert call_args[1]["json_body"]["data"]["relationships"]["allowed-projects"]["data"] == [
+            {"type": "projects", "id": "prj-WsVcWRr7SfxRci1v"}
+        ]
+
+    def test_create_agent_pool_with_invalid_project_id(
+        self, agent_pools_service, mock_transport
+    ):
+        """Test creating an agent pool with invalid project ID raises ValueError"""
+        options = AgentPoolCreateOptions(
+            name="new-pool",
+            allowed_project_ids=["invalid project id"],
+        )
+
+        with pytest.raises(ValueError, match="Invalid project ID"):
+            agent_pools_service.create("test-org", options)
+
+        mock_transport.request.assert_not_called()
+
+    def test_assign_agent_pool_to_projects(
+        self, agent_pools_service, mock_transport
+    ):
+        """Test assigning an agent pool to projects"""
+        mock_response = {
+            "data": {
+                "id": "apool-123456789abcdef0",
+                "type": "agent-pools",
+                "attributes": {
+                    "name": "test-pool",
+                    "created-at": "2023-01-01T00:00:00Z",
+                    "organization-scoped": False,
+                    "agent-count": 0,
+                },
+                "relationships": {
+                    "allowed-projects": {
+                        "data": [
+                            {
+                                "id": "prj-WsVcWRr7SfxRci1v",
+                                "type": "projects",
+                            },
+                            {
+                                "id": "prj-XxVcWRr7SfxRci2a",
+                                "type": "projects",
+                            },
+                        ]
+                    }
+                },
+            }
+        }
+
+        mock_transport.request.return_value.json.return_value = mock_response
+
+        options = AgentPoolAssignToProjectsOptions(
+            project_ids=["prj-WsVcWRr7SfxRci1v", "prj-XxVcWRr7SfxRci2a"]
+        )
+
+        agent_pools_service.assign_to_projects("apool-123456789abcdef0", options)
+
+        # Verify API call uses PATCH to update
+        mock_transport.request.assert_called_once()
+        call_args = mock_transport.request.call_args
+        assert call_args[0][0] == "PATCH"
+        assert "agent-pools/apool-123456789abcdef0" in call_args[0][1]
+
+    def test_remove_agent_pool_from_projects(
+        self, agent_pools_service, mock_transport
+    ):
+        """Test removing an agent pool from projects"""
+        mock_response = {
+            "data": {
+                "id": "apool-123456789abcdef0",
+                "type": "agent-pools",
+                "attributes": {
+                    "name": "test-pool",
+                    "created-at": "2023-01-01T00:00:00Z",
+                    "organization-scoped": False,
+                    "agent-count": 0,
+                },
+                "relationships": {"allowed-projects": {"data": []}},
+            }
+        }
+
+        mock_transport.request.return_value.json.return_value = mock_response
+
+        options = AgentPoolRemoveFromProjectsOptions(
+            project_ids=["prj-WsVcWRr7SfxRci1v"]
+        )
+
+        agent_pools_service.remove_from_projects("apool-123456789abcdef0", options)
+
+        # Verify API call uses PATCH to clear relationships
+        mock_transport.request.assert_called_once()
+        call_args = mock_transport.request.call_args
+        assert call_args[0][0] == "PATCH"
+        assert "agent-pools/apool-123456789abcdef0" in call_args[0][1]
 
     def test_read_agent_pool(self, agent_pools_service, mock_transport):
         """Test reading a specific agent pool"""

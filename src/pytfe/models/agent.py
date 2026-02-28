@@ -25,8 +25,13 @@ class AgentPoolAllowedWorkspacePolicy(str, Enum):
     """Agent pool allowed workspace policy enumeration."""
 
     ALL_WORKSPACES = "all-workspaces"
-    SPECIFIC_WORKSPACES = "specific-workspaces"
+    SPECIFIC_WORKSPACES = "specific-workspaces"    
 
+class AgentPoolAllowedProjectPolicy(str, Enum):
+    """Agent pool allowed project policy enumeration."""
+
+    ALL_PROJECTS = "all-projects"
+    SPECIFIC_PROJECTS = "specific-projects"
 
 class Agent(BaseModel):
     """Agent represents a Terraform Enterprise agent."""
@@ -50,6 +55,7 @@ class AgentPool(BaseModel):
     created_at: datetime | None = None
     organization_scoped: bool | None = None
     allowed_workspace_policy: AgentPoolAllowedWorkspacePolicy | None = None
+    allowed_project_policy: AgentPoolAllowedProjectPolicy | None = None
     agent_count: int = 0
 
     # Relations
@@ -82,6 +88,22 @@ class AgentPoolCreateOptions(BaseModel):
     organization_scoped: bool | None = None
     # Optional: Allowed workspace policy
     allowed_workspace_policy: AgentPoolAllowedWorkspacePolicy | None = None
+    # Optional: Allowed project policy
+    allowed_project_policy: AgentPoolAllowedProjectPolicy | None = None
+    # Optional: List of workspace IDs that are allowed to use this agent pool
+    allowed_workspace_ids: list[str] = Field(default_factory=list)
+    # Optional: List of project IDs that are allowed to use this agent pool
+    allowed_project_ids: list[str] = Field(default_factory=list)
+    # Optional: List of workspace IDs excluded from using this agent pool
+    excluded_workspace_ids: list[str] = Field(default_factory=list)
+    # Optional: HCP Terraform feature only
+    allowed_stack_ids: list[str] = Field(default_factory=list)
+    # Optional: HCP Terraform feature only
+    excluded_stack_ids: list[str] = Field(default_factory=list)
+    # Optional: HCP Terraform premium feature only
+    allowed_module_ids: list[str] = Field(default_factory=list)
+    # Optional: HCP Terraform premium feature only
+    excluded_module_ids: list[str] = Field(default_factory=list)
 
 
 class AgentPoolUpdateOptions(BaseModel):
@@ -93,6 +115,20 @@ class AgentPoolUpdateOptions(BaseModel):
     organization_scoped: bool | None = None
     # Optional: Allowed workspace policy
     allowed_workspace_policy: AgentPoolAllowedWorkspacePolicy | None = None
+    # Optional: List of workspace IDs that are allowed to use this agent pool
+    allowed_workspace_ids: list[str] | None = None
+    # Optional: List of project IDs that are allowed to use this agent pool
+    allowed_project_ids: list[str] | None = None
+    # Optional: List of workspace IDs excluded from using this agent pool
+    excluded_workspace_ids: list[str] | None = None
+    # Optional: List of stack IDs that are allowed to use this agent pool (HCP Terraform only)
+    allowed_stack_ids: list[str] | None = None
+    # Optional: List of stack IDs excluded from using this agent pool (HCP Terraform only)
+    excluded_stack_ids: list[str] | None = None
+    # Optional: List of registry module IDs allowed to use this agent pool (enterprise-testing only)
+    allowed_module_ids: list[str] | None = None
+    # Optional: List of registry module IDs excluded from using this agent pool (enterprise-testing only)
+    excluded_module_ids: list[str] | None = None
 
 
 class AgentPoolReadOptions(BaseModel):
@@ -115,6 +151,18 @@ class AgentPoolRemoveFromWorkspacesOptions(BaseModel):
     """Options for removing an agent pool from workspaces."""
 
     workspace_ids: list[str] = Field(default_factory=list)
+
+
+class AgentPoolAssignToProjectsOptions(BaseModel):
+    """Options for assigning an agent pool to projects."""
+
+    project_ids: list[str] = Field(default_factory=list)
+
+
+class AgentPoolRemoveFromProjectsOptions(BaseModel):
+    """Options for removing an agent pool from projects."""
+
+    project_ids: list[str] = Field(default_factory=list)
 
 
 # Agent Options
